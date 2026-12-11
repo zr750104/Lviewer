@@ -578,6 +578,20 @@ void Viewer::FitWindowToImage(bool desk) {
         fitRule_ = 0;
         vw = std::max(1, int(img_.w * zoom_)); vh = std::max(1, int(img_.h * zoom_));
     }
+    ResizeWindowToView(vw, vh, g_set.centerWindow || desk);
+    if (fitRule_) { RECT nr = FullViewRect(view_); zoom_ = FitZoom(nr.right, nr.bottom); }
+}
+
+// Size the window so that its image area becomes vw x vh (clamped to the monitor work area).
+void Viewer::ResizeWindowToView(int vw, int vh, bool center) {
+    HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi);
+    RECT wr; GetWindowRect(hwnd_, &wr);
+    RECT cr; GetClientRect(hwnd_, &cr);
+    RECT vr = FullViewRect(view_);
+    int exW = (wr.right - wr.left) - vr.right, exH = (wr.bottom - wr.top) - vr.bottom;
+    vw = std::min<int>(vw, (mi.rcWork.right - mi.rcWork.left) - exW);
+    vh = std::min<int>(vh, (mi.rcWork.bottom - mi.rcWork.top) - exH);
     int ww = vw + exW, wh = vh + exH;
     if (g_set.fitWindowToToolbar && tb_ && IsWindowVisible(tb_)) {
         SIZE s = {}; SendMessageW(tb_, TB_GETMAXSIZE, 0, LPARAM(&s));
@@ -585,7 +599,7 @@ void Viewer::FitWindowToImage(bool desk) {
     }
     ww = std::max(ww, Scale(120, dpi_)); wh = std::max(wh, Scale(80, dpi_));
     int x = wr.left, y = wr.top;
-    if (g_set.centerWindow || desk) {
+    if (center) {
         x = (mi.rcWork.left + mi.rcWork.right - ww) / 2; y = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
     }
     x = std::max<int>(mi.rcWork.left, std::min<int>(x, mi.rcWork.right - ww));
@@ -594,7 +608,21 @@ void Viewer::FitWindowToImage(bool desk) {
     fitRule_ = 0;   // prevent WM_SIZE from re-fitting with stale size
     SetWindowPos(hwnd_, nullptr, x, y, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
     fitRule_ = saveRule; zoom_ = saveZoom;
-    if (fitRule_) { RECT nr = FullViewRect(view_); zoom_ = FitZoom(nr.right, nr.bottom); }
+}
+
+// In the "window follows the image" display options, keep the window sized to the
+// displayed image after zooming / rotating / resizing (like the classic viewer).
+bool Viewer::WindowFollowsImage() const {
+    int opt = full_ ? g_set.dispOptFull : g_set.dispOpt;
+    return !full_ && !IsZoomed(hwnd_) && !IsIconic(hwnd_) &&
+           (opt == DispWndToImg || opt == DispImgToDesk || opt == DispBigToDesk);
+}
+
+void Viewer::FollowImageWithWindow() {
+    if (!img_.valid() || !WindowFollowsImage()) return;
+    int saveRule = fitRule_;
+    ResizeWindowToView(DispW(), DispH(), g_set.centerWindow);
+    fitRule_ = saveRule;
 }
 
 void Viewer::SetZoom(double z, POINT* anchor, bool user) {
@@ -605,6 +633,11 @@ void Viewer::SetZoom(double z, POINT* anchor, bool user) {
     double ix, iy; ViewToImage(a, ix, iy);
     zoom_ = z;
     if (user) fitRule_ = 0;
+    if (user) {
+        FollowImageWithWindow();
+        r = ViewRect();
+        a = anchor ? *anchor : POINT{r.right / 2, r.bottom / 2};
+    }
     int dw = DispW(), dh = DispH();
     sx_ = dw > r.right ? int(std::lround(ix * zoom_ - a.x)) : 0;
     sy_ = dh > r.bottom ? int(std::lround(iy * zoom_ - a.y)) : 0;

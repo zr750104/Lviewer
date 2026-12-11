@@ -119,6 +119,9 @@ private:
     void ToggleFullScreen();
     void SetTopMost(bool on);
     void FitWindowToImage(bool desk);
+    void ResizeWindowToView(int vw, int vh, bool center);
+    bool WindowFollowsImage() const;
+    void FollowImageWithWindow();
     void StartSlide(bool on);
 
     // input helpers

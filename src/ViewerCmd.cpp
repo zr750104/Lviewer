@@ -12,8 +12,14 @@ namespace lv {
 void Viewer::Modified() {
     modified_ = true;
     InvalidateCache();
+    if (WindowFollowsImage()) {
+        // keep the current zoom unless the image would no longer fit the screen
+        HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi);
+        if (DispW() > mi.rcWork.right - mi.rcWork.left || DispH() > mi.rcWork.bottom - mi.rcWork.top) ApplyDisplayOption(true);
+        else FollowImageWithWindow();
+    } else if (fitRule_) ApplyDisplayOption(false);
     ClampScroll();
-    if (fitRule_) ApplyDisplayOption(false);
     UpdateScrollBars(); UpdateTitle(); UpdateStatus(); Redraw();
 }
 
@@ -335,6 +341,13 @@ void Viewer::Execute(int cmd) {
         case CmdZoomLock: g_set.zoomLock = !g_set.zoomLock; return;
         case CmdOriginal: SetZoom(1.0); return;
         case CmdFitWindow: {
+            if (WindowFollowsImage() && HasImage()) {
+                // window follows the image: large images shrink to the desktop, the window follows
+                FitWindowToImage(false);
+                sx_ = sy_ = 0;
+                InvalidateCache(); ClampScroll(); UpdateScrollBars(); UpdateTitle(); UpdateStatus(); Redraw();
+                return;
+            }
             RECT r = ViewRect();
             if (GetWindowLongPtrW(view_, GWL_STYLE) & WS_VSCROLL) r.right += GetSystemMetrics(SM_CXVSCROLL);
             if (GetWindowLongPtrW(view_, GWL_STYLE) & WS_HSCROLL) r.bottom += GetSystemMetrics(SM_CYHSCROLL);
